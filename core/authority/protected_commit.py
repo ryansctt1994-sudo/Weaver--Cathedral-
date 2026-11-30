@@ -304,6 +304,27 @@ class ProtectedCounterOwner:
                 " result_json TEXT NOT NULL"
                 ") WITHOUT ROWID"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS external_effect_state ("
+                " outbox_id TEXT PRIMARY KEY NOT NULL,"
+                " dispatch_id TEXT UNIQUE NOT NULL,"
+                " status TEXT NOT NULL,"
+                " dispatched_at TEXT NOT NULL,"
+                " last_observation_id TEXT,"
+                " last_observed_at TEXT,"
+                " last_evidence_digest TEXT"
+                ") WITHOUT ROWID"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS external_effect_observations ("
+                " seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " outbox_id TEXT NOT NULL,"
+                " observation_id TEXT NOT NULL UNIQUE,"
+                " status TEXT NOT NULL,"
+                " evidence_digest TEXT NOT NULL,"
+                " observed_at TEXT NOT NULL"
+                ")"
+            )
         finally:
             conn.close()
 
@@ -536,6 +557,221 @@ class ProtectedCounterOwner:
             )
             conn.commit()
             return result
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _external_state_row(self, conn: sqlite3.Connection, outbox_id: str):
+        return conn.execute(
+            "SELECT o.outbox_id, o.operation_id, o.status, o.payload_json, "
+            "e.dispatch_id, e.dispatched_at, e.last_observation_id, "
+            "e.last_observed_at, e.last_evidence_digest "
+            "FROM outbox o LEFT JOIN external_effect_state e ON e.outbox_id=o.outbox_id "
+            "WHERE o.outbox_id=?",
+            (outbox_id,),
+        ).fetchone()
+
+    @staticmethod
+    def _validate_external_id(value: str, name: str) -> None:
+        if not isinstance(value, str) or not value:
+            raise ProtectedCommitRejected(f"{name}_invalid")
+
+    @staticmethod
+    def _validate_evidence_digest(value: str) -> None:
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(ch not in "0123456789abcdef" for ch in value)
+        ):
+            raise ProtectedCommitRejected("evidence_digest_invalid")
+
+    @staticmethod
+    def _external_state_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "outbox_id": row["outbox_id"],
+            "operation_id": row["operation_id"],
+            "status": row["status"],
+            "dispatch_id": row["dispatch_id"],
+            "dispatched_at": row["dispatched_at"],
+            "last_observation_id": row["last_observation_id"],
+            "last_observed_at": row["last_observed_at"],
+            "last_evidence_digest": row["last_evidence_digest"],
+            "payload": json.loads(row["payload_json"]),
+        }
+
+    def get_external_effect(self, outbox_id: str) -> dict[str, Any]:
+        """Return current external-effect state without inferring success."""
+        self._validate_external_id(outbox_id, "outbox_id")
+        conn = self._connect()
+        try:
+            row = self._external_state_row(conn, outbox_id)
+            if row is None:
+                raise ProtectedCommitRejected("outbox_unknown")
+            return self._external_state_dict(row)
+        finally:
+            conn.close()
+
+    def dispatch_external_effect(
+        self,
+        outbox_id: str,
+        *,
+        dispatch_id: str,
+        now: datetime,
+    ) -> dict[str, Any]:
+        """Move PREPARED -> DISPATCHED and return the idempotent dispatch payload.
+
+        This records dispatch intent only. It does not claim the external system
+        received or applied the effect.
+        """
+        self._validate_external_id(outbox_id, "outbox_id")
+        self._validate_external_id(dispatch_id, "dispatch_id")
+        timestamp = _ts(now)
+
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = self._external_state_row(conn, outbox_id)
+            if row is None:
+                raise ProtectedCommitRejected("outbox_unknown")
+
+            if row["status"] == "PREPARED":
+                conn.execute(
+                    "INSERT INTO external_effect_state("
+                    "outbox_id, dispatch_id, status, dispatched_at"
+                    ") VALUES(?, ?, ?, ?)",
+                    (outbox_id, dispatch_id, "DISPATCHED", timestamp),
+                )
+                conn.execute(
+                    "UPDATE outbox SET status='DISPATCHED' WHERE outbox_id=?",
+                    (outbox_id,),
+                )
+                event = {
+                    "schema_id": "cathedral.external_effect_event.v1",
+                    "outbox_id": outbox_id,
+                    "dispatch_id": dispatch_id,
+                    "transition": "PREPARED->DISPATCHED",
+                    "recorded_at": timestamp,
+                }
+                conn.execute(
+                    "INSERT INTO journal(operation_id, kind, record_json) VALUES(?, ?, ?)",
+                    (
+                        row["operation_id"],
+                        "external.effect.dispatched",
+                        canonicalize(event, JCS_RFC8785),
+                    ),
+                )
+                conn.commit()
+                row = self._external_state_row(conn, outbox_id)
+                assert row is not None
+                return self._external_state_dict(row)
+
+            if row["dispatch_id"] is None:
+                raise ProtectedCommitRejected("external_state_missing")
+            if row["dispatch_id"] != dispatch_id:
+                raise ProtectedCommitRejected("dispatch_id_conflict")
+
+            # Exact retry: return the current state and same payload. The caller
+            # may retry an idempotent remote API with this same dispatch_id.
+            conn.rollback()
+            return self._external_state_dict(row)
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def record_external_observation(
+        self,
+        outbox_id: str,
+        *,
+        observation_id: str,
+        status: str,
+        evidence_digest: str,
+        now: datetime,
+    ) -> dict[str, Any]:
+        """Record observed external state.
+
+        Allowed observations are CONFIRMED, REJECTED, and UNKNOWN_EFFECT.
+        UNKNOWN_EFFECT may later resolve to CONFIRMED or REJECTED when a new
+        observation is recorded. CONFIRMED and REJECTED are terminal here.
+        """
+        self._validate_external_id(outbox_id, "outbox_id")
+        self._validate_external_id(observation_id, "observation_id")
+        self._validate_evidence_digest(evidence_digest)
+        if status not in {"CONFIRMED", "REJECTED", "UNKNOWN_EFFECT"}:
+            raise ProtectedCommitRejected("external_status_invalid")
+        timestamp = _ts(now)
+
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = self._external_state_row(conn, outbox_id)
+            if row is None:
+                raise ProtectedCommitRejected("outbox_unknown")
+            if row["status"] == "PREPARED" or row["dispatch_id"] is None:
+                raise ProtectedCommitRejected("effect_not_dispatched")
+
+            prior = conn.execute(
+                "SELECT outbox_id, status, evidence_digest FROM external_effect_observations "
+                "WHERE observation_id=?",
+                (observation_id,),
+            ).fetchone()
+            if prior is not None:
+                if (
+                    prior["outbox_id"] != outbox_id
+                    or prior["status"] != status
+                    or prior["evidence_digest"] != evidence_digest
+                ):
+                    raise ProtectedCommitRejected("observation_id_conflict")
+                conn.rollback()
+                return self._external_state_dict(row)
+
+            if row["status"] in {"CONFIRMED", "REJECTED"}:
+                raise ProtectedCommitRejected("effect_terminal")
+            if row["status"] not in {"DISPATCHED", "UNKNOWN_EFFECT"}:
+                raise ProtectedCommitRejected("external_state_invalid")
+
+            previous = row["status"]
+            conn.execute(
+                "INSERT INTO external_effect_observations("
+                "outbox_id, observation_id, status, evidence_digest, observed_at"
+                ") VALUES(?, ?, ?, ?, ?)",
+                (outbox_id, observation_id, status, evidence_digest, timestamp),
+            )
+            conn.execute(
+                "UPDATE external_effect_state SET status=?, last_observation_id=?, "
+                "last_observed_at=?, last_evidence_digest=? WHERE outbox_id=?",
+                (status, observation_id, timestamp, evidence_digest, outbox_id),
+            )
+            conn.execute(
+                "UPDATE outbox SET status=? WHERE outbox_id=?",
+                (status, outbox_id),
+            )
+            event = {
+                "schema_id": "cathedral.external_effect_event.v1",
+                "outbox_id": outbox_id,
+                "dispatch_id": row["dispatch_id"],
+                "observation_id": observation_id,
+                "evidence_digest": evidence_digest,
+                "transition": f"{previous}->{status}",
+                "recorded_at": timestamp,
+            }
+            conn.execute(
+                "INSERT INTO journal(operation_id, kind, record_json) VALUES(?, ?, ?)",
+                (
+                    row["operation_id"],
+                    "external.effect.observed",
+                    canonicalize(event, JCS_RFC8785),
+                ),
+            )
+            conn.commit()
+            row = self._external_state_row(conn, outbox_id)
+            assert row is not None
+            return self._external_state_dict(row)
         except Exception:
             if conn.in_transaction:
                 conn.rollback()
