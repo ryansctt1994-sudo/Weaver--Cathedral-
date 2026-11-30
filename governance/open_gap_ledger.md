@@ -1,7 +1,7 @@
 # Open Gap Ledger
 
 **Document:** Weaver Cathedral Master Build Open Gap Ledger  
-**Status:** v0.1.3 post-PR #9 update (GAP-013 closed)  
+**Status:** v0.1.4 PR #19 candidate update (protected-effect reference added; no authority promotion)  
 **Purpose:** Track what is not yet proven, built, reproduced, or authorized.
 
 ---
@@ -41,8 +41,8 @@
 | GAP-008 | Symbolic/prompt systems not separated from runtime authority yet | G4 | PARTIAL | `tests/test_no_liturgical_artifacts.py` enforces it: STATUS.md authority declarations per zone, no Loom imports or paths from authority zones, no executable code in `loom/`, no liturgical markers in authority-zone code. The checker is tested against synthetic repos. Remaining: `loom/` does not exist yet, so no real symbolic material has been migrated under the rule. |
 | GAP-009 | Local-first memory not implemented | G2 | PARTIAL | A hash-chained log and verification command exist (`core/authority/chronicle.py`, `weaver-authority chronicle-verify`). Remaining: Merkle proofs for single entries, memory classifications (scratch / working / canon / receipt / archive), export/import. |
 | GAP-010 | CI exists for authority spine but not full master build | G3 | PARTIAL | GitHub Actions CI exists for authority tests. Add broader workflows for lint, schemas, receipts, demos, and future runtime packages. |
-| GAP-011 | Security review absent | G4 | OPEN | Add threat model and dependency/security scan. |
-| GAP-012 | Production deployment posture undefined | G5 | OPEN | Keep production authority at NONE until deployment controls exist. |
+| GAP-011 | Security review incomplete | G4 | PARTIAL | `governance/THREAT_MODEL.md` now defines trust domains, in-scope adversary capabilities, required defenses, exclusions and mandatory negative cases for the first protected effect. Remaining: dependency/security scan, structured review findings, and remediation closure. |
+| GAP-012 | Production deployment posture undefined | G5 | OPEN | Keep production authority at NONE until deployment controls exist. |\n| GAP-014 | Resource-owned protected-effect boundary incomplete | G4 | PARTIAL | PR #19 adds strict ProposalV1/JCS identity, Ed25519 issuer/key-bound GrantV1, a SQLite resource owner, single-use grant consumption, operation-id idempotency, owner-side epoch/expiry checks, atomic state+grant+journal+outbox+result commit, negative tests, deterministic `protected_effect_001`, machine-readable schemas and a witness protocol. Remaining: separate OS principals and permission transcripts, process-kill crash tests, external freshness anchor, external-effect reconciliation, and distinct-operator reproduction. |
 
 ---
 
@@ -73,8 +73,9 @@ Enforced by `skills/governance/claim_audit` in CI. An unbacked use of any term a
 
 ```text
 NEXT_ALLOWED_PROMOTION: E2 -> E3 for authority spine only
-REQUIRED WORK: receipt bundle, logs, replay package, artifact hashes, failure transcript, promotion report
-BLOCKED: production, independent validation, autonomous authority, E3 claim, E4 claim
+PROTECTED_EFFECT_001: E2 candidate on PR #19; no independent witness
+REQUIRED WORK: authority-spine promotion report + governance decision; protected-effect OS isolation + process-kill + freshness/reconciliation evidence
+BLOCKED: production, independent validation, autonomous authority, E3 claim for protected_effect_001, E4 claim
 ```
 
 ---
