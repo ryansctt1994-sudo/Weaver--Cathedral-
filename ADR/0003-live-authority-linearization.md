@@ -110,6 +110,7 @@ This candidate does not establish:
 - multi-host transaction ordering;
 - trusted-clock semantics;
 - external-effect observation authenticity;
+- authenticated authority-state updater identity (the current `actor_id` is recorded metadata, not cryptographic proof of revoker authority);
 - distinct-operator reproduction;
 - deployment authority.
 
