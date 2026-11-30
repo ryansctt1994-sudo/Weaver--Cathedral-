@@ -9,6 +9,7 @@ description = "Governed verification spine for Weaver Cathedral Master Build"
 requires-python = ">=3.11"
 dependencies = [
   "pydantic>=2.7,<3",
+  "cryptography>=42",
 ]
 
 [project.optional-dependencies]
