@@ -38,11 +38,23 @@ jobs:
           python forge/demos/authority_spine_001/scripts/bundle.py forge/demos/authority_spine_001/bundle
           python forge/demos/authority_spine_001/scripts/verify_bundle.py forge/demos/authority_spine_001/bundle
 
+      - name: Build and verify protected-effect specimen
+        run: |
+          python forge/demos/protected_effect_001/run.py forge/demos/protected_effect_001/bundle
+          python forge/demos/protected_effect_001/verify.py forge/demos/protected_effect_001/bundle
+
       - name: Upload evidence bundle
         uses: actions/upload-artifact@v4
         with:
           name: evidence-bundle-py${{ matrix.python-version }}
           path: forge/demos/authority_spine_001/bundle
+          if-no-files-found: error
+
+      - name: Upload protected-effect specimen
+        uses: actions/upload-artifact@v4
+        with:
+          name: protected-effect-py${{ matrix.python-version }}
+          path: forge/demos/protected_effect_001/bundle
           if-no-files-found: error
 
   claim-audit:
@@ -71,8 +83,8 @@ jobs:
           path: claim-audit-report.json
 
   bundle-determinism:
-    # Replay across interpreters: every deterministic bundle file must be
-    # byte-identical whichever Python version built it.
+    # Replay across interpreters: deterministic evidence files must be
+    # byte-identical whichever supported Python version built them.
     needs: authority-spine
     runs-on: ubuntu-latest
     steps:
@@ -81,7 +93,12 @@ jobs:
           pattern: evidence-bundle-py*
           path: bundles
 
-      - name: Compare deterministic files across Python versions
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: protected-effect-py*
+          path: protected-bundles
+
+      - name: Compare authority evidence bundle across Python versions
         run: |
           python - <<'PY'
           import json, pathlib, sys
@@ -92,6 +109,24 @@ jobs:
           heads = {m["chronicle_head"] for m in manifests.values()}
           print(f"{len(manifests)} bundles, {len(names)} deterministic files, chronicle heads: {heads}")
           if bad or len(heads) != 1:
+              print("differs across versions:", bad)
+              sys.exit(1)
+          PY
+
+      - name: Compare protected-effect specimen across Python versions
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, sys
+          roots = sorted(pathlib.Path("protected-bundles").glob("protected-effect-py*"))
+          assert len(roots) >= 2, f"expected one protected-effect bundle per Python version, got {roots}"
+          names = ["MANIFEST.json", "grant.json", "negative_cases.json", "proposal.json", "result.json"]
+          bad = []
+          for name in names:
+              digests = {hashlib.sha256((root / name).read_bytes()).hexdigest() for root in roots}
+              if len(digests) != 1:
+                  bad.append(name)
+          print(f"{len(roots)} protected-effect bundles compared")
+          if bad:
               print("differs across versions:", bad)
               sys.exit(1)
           PY
