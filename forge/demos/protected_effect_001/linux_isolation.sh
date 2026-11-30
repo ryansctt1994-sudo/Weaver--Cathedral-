@@ -22,7 +22,7 @@ trap cleanup EXIT
 
 groupadd "$IPC_GROUP"
 for user in "$PROPOSER" "$ISSUER" "$OWNER"; do
-  useradd --system --no-create-home --shell /usr/sbin/nologin "$user"
+  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$user"
   usermod -a -G "$IPC_GROUP" "$user"
 done
 
