@@ -3,11 +3,11 @@
 > [!NOTE]
 > **Portfolio crosswalk — 2026-10-06:** This staging repository uses local evidence-language inherited from earlier handoffs. Its `E3` wording must not be treated as automatic equivalence to the current portfolio ladder. Portfolio-wide state remains **E2 ceiling / W0 / O0 / production prohibited / E4 not earned**; synthesis does not inherit evidence from source repos.
 
-**Status:** Integration/staging blueprint v0.1.1 with Phase 1 authority spine merged  
-**Date:** 2026-11-07  
-**Latest evidence update:** PR #9 merged at `83123d3b937869cb233b05b3fef589da3cffd24f` (hash profiles, Chronicle, gate, persistent replay store, evidence bundle, claim audit). Phase 1 was PR #1 at `1cf86bc1ba7dd7d9c9bdd9270554041b7cc03579`.  
-**Authority posture:** Architecture and local prototype only. No production, safety, legal, medical, defense, AGI, ASI, or autonomous authority is claimed by this document.  
-**Evidence posture:** Repository-derived synthesis plus CI-green Phase 1 authority kernel. E3 reproducibility remains blocked until receipt bundles, logs, replay package, artifact hashes, and failure transcripts exist.
+**Status:** Integration/staging build with Phase 1 authority spine merged; PR #19 protected-effect candidate under review  
+**Date:** 2026-11-29/30  
+**Latest evidence update:** PR #19 source revision `b3f138f533fb9d7f8adbe1a243c582faf0a9c5b4` completed CI run #112 successfully across Python 3.11-3.13, Linux UID isolation, claim audit, protected-effect specimen verification, and cross-version deterministic artifact comparison. The result is recorded in `forge/receipts/PR19_PROTECTED_EFFECT_EVIDENCE_2026-11-30.md`.  
+**Authority posture:** Architecture and bounded local prototype only. No production, safety, legal, medical, defense, AGI, ASI, or autonomous authority is claimed by this document.  
+**Evidence posture:** Protected-effect gates C-MVP-01/02/03 have repository-local `SCOPED_PASS` evidence under declared Linux/SQLite assumptions. Independent reproduction remains absent; portfolio posture remains E2 ceiling / W0 / O0 / HOLD.
 
 ---
 
@@ -58,7 +58,8 @@ Recommended public description:
 
 ```text
 Master blueprint: E1 architecture/scaffold
-Phase 1 authority kernel: E2 candidate, CI green on PR #1
+Phase 1 authority kernel: E2 candidate
+Protected effect: E2 candidate; C-MVP-01/02/03 SCOPED_PASS on PR #19 CI run #112
 Agent runtime: first adapter (Claude Code tool gate, `runtime/claude_code_gate`, GAP-003 PARTIAL); orchestrator pending
 Skill runtime: scaffold/spec only
 Independent reproduction: absent
@@ -442,6 +443,22 @@ Receipt demo scaffold exists.
 Full E3 replay package is not yet complete.
 ```
 
+### Protected-Effect Reference — PR #19 candidate
+
+The candidate protected-effect path adds:
+
+- strict `ProposalV1` with RFC 8785/JCS identity;
+- Ed25519 `GrantV1` bound to issuer/key, principal, owner, proposal digest, resource, verb, operation, epochs, nonce and validity window;
+- a separate SQLite resource owner;
+- atomic protected state + grant consumption + journal + outbox + idempotent result;
+- exact retry semantics and divergent-operation rejection;
+- exception-injection and fresh-process-death recovery checks at four transaction checkpoints;
+- a three-UID Linux specimen separating proposer, issuer and resource owner;
+- a deterministic `protected_effect_001` evidence package reproduced across Python 3.11-3.13;
+- a witness protocol for later distinct-operator reproduction.
+
+The scoped evidence record is `forge/receipts/PR19_PROTECTED_EFFECT_EVIDENCE_2026-11-30.md`. External freshness, external-effect reconciliation, dedicated revocation-race testing, privileged-host threats and independent reproduction remain open.
+
 ### Phase 2 — Agent Harness Adapter
 
 Deliverables:
@@ -521,10 +538,11 @@ A demo cannot self-promote without logs, receipts, and replay success.
 ## 12. Immediate Next Work
 
 ```text
-1. Build persistent replay storage for E3 path.
-2. Capture authority spine demo logs, receipt bundle, artifact hashes, failure transcript, and replay instructions.
-3. Add Phase 2 agent registry and minimal Planner -> Verifier workflow.
-4. Add first governed skill under skills/governance/.
+1. Add an external monotonic freshness anchor for restore/rollback detection.
+2. Implement external-effect reconciliation: PREPARED -> DISPATCHED -> CONFIRMED | REJECTED | UNKNOWN_EFFECT.
+3. Freeze and test concurrent revocation-vs-commit race semantics.
+4. Complete a distinct-operator reproduction using `forge/demos/protected_effect_001/WITNESS.md`.
+5. Complete the authority-spine promotion report/governance decision without inferring portfolio promotion.
 ```
 
 ---

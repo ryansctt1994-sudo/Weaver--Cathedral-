@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cathedral.proposal.v1",
+  "title": "Cathedral ProposalV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_id",
+    "semantic_profile",
+    "environment_hash",
+    "operation_id",
+    "resource_id",
+    "verb",
+    "typed_args",
+    "preconditions",
+    "origin_metadata"
+  ],
+  "properties": {
+    "schema_id": {"const": "cathedral.proposal.v1"},
+    "semantic_profile": {"const": "jcs.rfc8785"},
+    "environment_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "operation_id": {"type": "string", "minLength": 1},
+    "resource_id": {"type": "string", "minLength": 1},
+    "verb": {"const": "counter.increment"},
+    "typed_args": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount"],
+      "properties": {
+        "amount": {"type": "integer", "minimum": 1, "maximum": 1000000}
+      }
+    },
+    "preconditions": {"type": "object", "maxProperties": 0},
+    "origin_metadata": {"type": "object"}
+  }
+}
