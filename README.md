@@ -5,7 +5,7 @@
 
 **Status:** Integration/staging build with Phase 1 authority spine merged; PR #19 protected-effect candidate under review  
 **Date:** 2026-11-29/30  
-**Latest evidence update:** PR #19 source revision `b3f138f533fb9d7f8adbe1a243c582faf0a9c5b4` completed CI run #112 successfully across Python 3.11-3.13, Linux UID isolation, claim audit, protected-effect specimen verification, and cross-version deterministic artifact comparison. The result is recorded in `forge/receipts/PR19_PROTECTED_EFFECT_EVIDENCE_2026-11-30.md`.  
+**Latest evidence update:** PR #19 is merged at `27813fdccda0a6e7b3404e0f3d7e35b9a239e899` with main CI run #116 PASS. PR #20 candidate source revision `86d1a810675f4cc5a937783ca5865bbf4505d8fe` completed CI run #117 successfully for explicit external-effect reconciliation and deterministic cross-version reproduction. Evidence records: `forge/receipts/PR19_PROTECTED_EFFECT_EVIDENCE_2026-11-30.md` and `forge/receipts/PR20_EXTERNAL_EFFECT_EVIDENCE_2026-11-30.md`.  
 **Authority posture:** Architecture and bounded local prototype only. No production, safety, legal, medical, defense, AGI, ASI, or autonomous authority is claimed by this document.  
 **Evidence posture:** Protected-effect gates C-MVP-01/02/03 have repository-local `SCOPED_PASS` evidence under declared Linux/SQLite assumptions. Independent reproduction remains absent; portfolio posture remains E2 ceiling / W0 / O0 / HOLD.
 
@@ -59,7 +59,8 @@ Recommended public description:
 ```text
 Master blueprint: E1 architecture/scaffold
 Phase 1 authority kernel: E2 candidate
-Protected effect: E2 candidate; C-MVP-01/02/03 SCOPED_PASS on PR #19 CI run #112
+Protected effect: E2 candidate; C-MVP-01/02/03 SCOPED_PASS, merged on main
+External-effect reconciliation: PR #20 candidate; C-MVP-05 SCOPED_PASS for synthetic/reference model on CI run #117
 Agent runtime: first adapter (Claude Code tool gate, `runtime/claude_code_gate`, GAP-003 PARTIAL); orchestrator pending
 Skill runtime: scaffold/spec only
 Independent reproduction: absent
@@ -459,6 +460,24 @@ The candidate protected-effect path adds:
 
 The scoped evidence record is `forge/receipts/PR19_PROTECTED_EFFECT_EVIDENCE_2026-11-30.md`. External freshness, external-effect reconciliation, dedicated revocation-race testing, privileged-host threats and independent reproduction remain open.
 
+### External-Effect Reconciliation — PR #20 candidate
+
+The candidate reconciliation layer preserves the rule `COMMITTED_LOCAL != OBSERVED_EXTERNAL`.
+
+It implements:
+
+- `PREPARED -> DISPATCHED -> CONFIRMED | REJECTED | UNKNOWN_EFFECT`;
+- durable dispatch IDs and exact idempotent dispatch retry;
+- immutable observation IDs bound to status and evidence digest;
+- later resolution of `UNKNOWN_EFFECT` through a new observation;
+- terminal-state conflict rejection;
+- journaled dispatch/observation transitions;
+- a deterministic lost-ack specimen whose synthetic idempotent remote applies once across retry.
+
+CI run #117 passed across Python 3.11-3.13 and the external-effect bundle reproduced byte-identically across those interpreters.
+
+This is a scoped reference result only. A real provider adapter, authenticated observation source, provider-specific retry/query behavior, external freshness anchor, and distinct-operator reproduction remain open.
+
 ### Phase 2 — Agent Harness Adapter
 
 Deliverables:
@@ -539,7 +558,7 @@ A demo cannot self-promote without logs, receipts, and replay success.
 
 ```text
 1. Add an external monotonic freshness anchor for restore/rollback detection.
-2. Implement external-effect reconciliation: PREPARED -> DISPATCHED -> CONFIRMED | REJECTED | UNKNOWN_EFFECT.
+2. Integrate one real external provider/adapter with provider-specific idempotency and status-query evidence.
 3. Freeze and test concurrent revocation-vs-commit race semantics.
 4. Complete a distinct-operator reproduction using `forge/demos/protected_effect_001/WITNESS.md`.
 5. Complete the authority-spine promotion report/governance decision without inferring portfolio promotion.
