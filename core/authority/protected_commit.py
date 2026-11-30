@@ -461,6 +461,7 @@ class ProtectedCounterOwner:
         actor_id: str,
         reason: str,
         now: datetime,
+        _test_hook: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """Advance resource-owned authority state under the commit serialization lock."""
         if not isinstance(actor_id, str) or not actor_id:
@@ -534,6 +535,8 @@ class ProtectedCounterOwner:
                     recorded_at,
                 ),
             )
+            if _test_hook is not None:
+                _test_hook("after_authority_write")
             conn.commit()
             return {
                 "owner_id": self.owner_id,
