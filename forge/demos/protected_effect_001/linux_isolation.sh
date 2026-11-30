@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="${1:-$(pwd)}"
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python)}"
-ROOT="${RUNNER_TEMP:-/tmp}/cathedral-os-isolation"
+ROOT="/tmp/cathedral-os-isolation"
 PROPOSER="cat_proposer"
 ISSUER="cat_issuer"
 OWNER="cat_owner"
