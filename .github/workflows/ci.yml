@@ -47,6 +47,11 @@ jobs:
           python forge/demos/protected_effect_001/run.py forge/demos/protected_effect_001/bundle
           python forge/demos/protected_effect_001/verify.py forge/demos/protected_effect_001/bundle
 
+      - name: Build and verify external-effect specimen
+        run: |
+          python forge/demos/external_effect_001/run.py forge/demos/external_effect_001/bundle
+          python forge/demos/external_effect_001/verify.py forge/demos/external_effect_001/bundle
+
       - name: Upload evidence bundle
         uses: actions/upload-artifact@v4
         with:
@@ -59,6 +64,13 @@ jobs:
         with:
           name: protected-effect-py${{ matrix.python-version }}
           path: forge/demos/protected_effect_001/bundle
+          if-no-files-found: error
+
+      - name: Upload external-effect specimen
+        uses: actions/upload-artifact@v4
+        with:
+          name: external-effect-py${{ matrix.python-version }}
+          path: forge/demos/external_effect_001/bundle
           if-no-files-found: error
 
 
@@ -123,6 +135,11 @@ jobs:
           pattern: protected-effect-py*
           path: protected-bundles
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: external-effect-py*
+          path: external-bundles
+
       - name: Compare authority evidence bundle across Python versions
         run: |
           python - <<'PY'
@@ -151,6 +168,24 @@ jobs:
               if len(digests) != 1:
                   bad.append(name)
           print(f"{len(roots)} protected-effect bundles compared")
+          if bad:
+              print("differs across versions:", bad)
+              sys.exit(1)
+          PY
+
+      - name: Compare external-effect specimen across Python versions
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, sys
+          roots = sorted(pathlib.Path("external-bundles").glob("external-effect-py*"))
+          assert len(roots) >= 2, f"expected one external-effect bundle per Python version, got {roots}"
+          names = ["MANIFEST.json", "grant.json", "proposal.json", "result.json"]
+          bad = []
+          for name in names:
+              digests = {hashlib.sha256((root / name).read_bytes()).hexdigest() for root in roots}
+              if len(digests) != 1:
+                  bad.append(name)
+          print(f"{len(roots)} external-effect bundles compared")
           if bad:
               print("differs across versions:", bad)
               sys.exit(1)
