@@ -392,6 +392,7 @@ class ProtectedCounterOwner:
         current_policy_epoch: int,
         current_revocation_epoch: int,
         _fault_at: str | None = None,
+        _crash_at: str | None = None,
     ) -> dict[str, Any]:
         """Commit one increment, or return the stored result for an exact retry."""
         validate_proposal(proposal)
@@ -444,6 +445,8 @@ class ProtectedCounterOwner:
                 "VALUES(?, ?, ?, ?)",
                 (grant["grant_id"], proposal["operation_id"], digest, _ts(now)),
             )
+            if _crash_at == "after_grant":
+                os._exit(73)
             if _fault_at == "after_grant":
                 raise RuntimeError("fault injection: after_grant")
 
@@ -452,6 +455,8 @@ class ProtectedCounterOwner:
                 "ON CONFLICT(resource_id) DO UPDATE SET value=excluded.value",
                 (proposal["resource_id"], post_value),
             )
+            if _crash_at == "after_state":
+                os._exit(73)
             if _fault_at == "after_state":
                 raise RuntimeError("fault injection: after_state")
 
@@ -479,6 +484,8 @@ class ProtectedCounterOwner:
                 ),
             )
             journal_seq = int(cur.lastrowid)
+            if _crash_at == "after_journal":
+                os._exit(73)
             if _fault_at == "after_journal":
                 raise RuntimeError("fault injection: after_journal")
 
@@ -498,6 +505,8 @@ class ProtectedCounterOwner:
                     canonicalize(outbox_payload, JCS_RFC8785),
                 ),
             )
+            if _crash_at == "after_outbox":
+                os._exit(73)
             if _fault_at == "after_outbox":
                 raise RuntimeError("fault injection: after_outbox")
 
