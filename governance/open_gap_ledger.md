@@ -1,7 +1,7 @@
 # Open Gap Ledger
 
 **Document:** Weaver Cathedral Master Build Open Gap Ledger  
-**Status:** v0.1.4 PR #19 candidate update (protected-effect reference added; no authority promotion)  
+**Status:** v0.1.5 PR #19 evidence update (CI run #112 scoped results recorded; no portfolio authority promotion)  
 **Purpose:** Track what is not yet proven, built, reproduced, or authorized.
 
 ---
@@ -74,7 +74,7 @@ Enforced by `skills/governance/claim_audit` in CI. An unbacked use of any term a
 ```text
 NEXT_ALLOWED_PROMOTION: E2 -> E3 for authority spine only
 PROTECTED_EFFECT_001: E2 candidate on PR #19; no independent witness
-REQUIRED WORK: authority-spine promotion report + governance decision; protected-effect OS isolation + process-kill + freshness/reconciliation evidence
+REQUIRED WORK: authority-spine promotion report + governance decision; protected-effect freshness/reconciliation + revocation-race + external witness evidence
 BLOCKED: production, independent validation, autonomous authority, E3 claim for protected_effect_001, E4 claim
 ```
 
