@@ -1,7 +1,7 @@
 # Open Gap Ledger
 
 **Document:** Weaver Cathedral Master Build Open Gap Ledger  
-**Status:** v0.1.5 PR #19 evidence update (CI run #112 scoped results recorded; no portfolio authority promotion)  
+**Status:** v0.1.6 post-PR #19 baseline; merge commit `27813fdccda0a6e7b3404e0f3d7e35b9a239e899`, main CI run #116 PASS; no portfolio authority promotion  
 **Purpose:** Track what is not yet proven, built, reproduced, or authorized.
 
 ---
@@ -42,7 +42,7 @@
 | GAP-009 | Local-first memory not implemented | G2 | PARTIAL | A hash-chained log and verification command exist (`core/authority/chronicle.py`, `weaver-authority chronicle-verify`). Remaining: Merkle proofs for single entries, memory classifications (scratch / working / canon / receipt / archive), export/import. |
 | GAP-010 | CI exists for authority spine but not full master build | G3 | PARTIAL | GitHub Actions CI exists for authority tests. Add broader workflows for lint, schemas, receipts, demos, and future runtime packages. |
 | GAP-011 | Security review incomplete | G4 | PARTIAL | `governance/THREAT_MODEL.md` now defines trust domains, in-scope adversary capabilities, required defenses, exclusions and mandatory negative cases for the first protected effect. Remaining: dependency/security scan, structured review findings, and remediation closure. |
-| GAP-012 | Production deployment posture undefined | G5 | OPEN | Keep production authority at NONE until deployment controls exist. |\n| GAP-014 | Resource-owned protected-effect boundary incomplete | G4 | PARTIAL | PR #19 adds strict ProposalV1/JCS identity, Ed25519 issuer/key-bound GrantV1, a SQLite resource owner, single-use grant consumption, operation-id idempotency, owner-side epoch/expiry checks, atomic state+grant+journal+outbox+result commit, negative tests, deterministic `protected_effect_001`, machine-readable schemas and a witness protocol. Remaining: separate OS principals and permission transcripts, process-kill crash tests, external freshness anchor, external-effect reconciliation, and distinct-operator reproduction. |
+| GAP-012 | Production deployment posture undefined | G5 | OPEN | Keep production authority at NONE until deployment controls exist. |\n| GAP-014 | Resource-owned protected-effect boundary incomplete | G4 | PARTIAL | PR #19 is merged. CI records scoped passes for separate proposer/issuer/owner Linux UIDs, exact Ed25519 grant binding, SQLite atomic commit, and fresh-process death recovery at four precommit checkpoints. Remaining: privileged-host/root threat closure, external freshness anchor, external-effect reconciliation, dedicated revocation-race campaign, deployment key custody/rotation, and distinct-operator reproduction. |
 
 ---
 
@@ -73,7 +73,7 @@ Enforced by `skills/governance/claim_audit` in CI. An unbacked use of any term a
 
 ```text
 NEXT_ALLOWED_PROMOTION: E2 -> E3 for authority spine only
-PROTECTED_EFFECT_001: E2 candidate on PR #19; no independent witness
+PROTECTED_EFFECT_001: E2 candidate merged on main; scoped CI evidence recorded; no independent witness
 REQUIRED WORK: authority-spine promotion report + governance decision; protected-effect freshness/reconciliation + revocation-race + external witness evidence
 BLOCKED: production, independent validation, autonomous authority, E3 claim for protected_effect_001, E4 claim
 ```
