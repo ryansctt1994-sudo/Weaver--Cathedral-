@@ -10,21 +10,25 @@ idempotency with divergent-retry rejection, policy/revocation epoch checks at
 the owner, and one SQLite transaction for protected state, grant consumption,
 journal, outbox, and stored idempotent result.
 
-HMAC is used here because the repository currently has no asymmetric signing
-dependency. Issuer and owner therefore share verification secret material.
-A later profile should replace this with separately custodied asymmetric keys
-without changing the transaction invariants.
+GrantV1 uses Ed25519. The issuer holds the private key; the resource owner is
+configured only with trusted issuer public keys. This separates grant-minting
+capability from the protected-state owner while preserving an exact signed
+proposal binding.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 
 from .canonical import JCS_RFC8785, canonicalize, profiled_sha256
 
@@ -32,7 +36,7 @@ PROPOSAL_SCHEMA = "cathedral.proposal.v1"
 GRANT_SCHEMA = "cathedral.grant.v1"
 PROPOSAL_DOMAIN = "CATHEDRAL-PROPOSAL-V1"
 GRANT_DOMAIN = "CATHEDRAL-GRANT-V1"
-MIN_KEY_BYTES = 32
+SIGNATURE_ALG = "ed25519"
 
 _PROPOSAL_FIELDS = {
     "schema_id",
@@ -48,8 +52,10 @@ _PROPOSAL_FIELDS = {
 
 _GRANT_SIGNED_FIELDS = {
     "schema_id",
+    "signature_alg",
     "grant_id",
     "issuer_id",
+    "issuer_key_id",
     "principal_id",
     "owner_id",
     "proposal_digest",
@@ -96,9 +102,10 @@ def _parse_ts(value: Any, name: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _check_key(key: bytes) -> None:
-    if not isinstance(key, (bytes, bytearray)) or len(key) < MIN_KEY_BYTES:
-        raise ValueError(f"issuer key must be at least {MIN_KEY_BYTES} bytes")
+def _public_key_from_bytes(raw: bytes) -> Ed25519PublicKey:
+    if not isinstance(raw, (bytes, bytearray)) or len(raw) != 32:
+        raise ValueError("Ed25519 public key must be exactly 32 raw bytes")
+    return Ed25519PublicKey.from_public_bytes(bytes(raw))
 
 
 def validate_proposal(proposal: Mapping[str, Any]) -> None:
@@ -158,10 +165,11 @@ def _grant_message(grant: Mapping[str, Any]) -> bytes:
 
 
 def issue_grant(
-    key: bytes,
+    private_key: Ed25519PrivateKey,
     *,
     grant_id: str,
     issuer_id: str,
+    issuer_key_id: str,
     principal_id: str,
     owner_id: str,
     proposal: Mapping[str, Any],
@@ -171,13 +179,17 @@ def issue_grant(
     expires_at: datetime,
     nonce: str,
 ) -> dict[str, Any]:
-    """Create a local-reference GrantV1 bound to one exact proposal."""
-    _check_key(key)
+    """Create an Ed25519 GrantV1 bound to one exact proposal."""
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise TypeError("private_key must be an Ed25519PrivateKey")
     start = _require_aware(not_before, "not_before")
     end = _require_aware(expires_at, "expires_at")
     if end <= start:
         raise ValueError("expires_at must be after not_before")
-    if not all(isinstance(v, str) and v for v in (grant_id, issuer_id, principal_id, owner_id, nonce)):
+    if not all(
+        isinstance(v, str) and v
+        for v in (grant_id, issuer_id, issuer_key_id, principal_id, owner_id, nonce)
+    ):
         raise ValueError("grant identifiers must be non-empty strings")
     if len(nonce) < 8:
         raise ValueError("nonce must be at least 8 characters")
@@ -188,8 +200,10 @@ def issue_grant(
 
     grant = {
         "schema_id": GRANT_SCHEMA,
+        "signature_alg": SIGNATURE_ALG,
         "grant_id": grant_id,
         "issuer_id": issuer_id,
+        "issuer_key_id": issuer_key_id,
         "principal_id": principal_id,
         "owner_id": owner_id,
         "proposal_digest": proposal_digest(proposal),
@@ -203,7 +217,7 @@ def issue_grant(
         "max_uses": 1,
         "nonce": nonce,
     }
-    grant["signature"] = hmac.new(key, _grant_message(grant), hashlib.sha256).hexdigest()
+    grant["signature"] = private_key.sign(_grant_message(grant)).hex()
     return grant
 
 
@@ -215,19 +229,25 @@ class ProtectedCounterOwner:
         path: str | Path,
         *,
         owner_id: str,
-        issuer_keys: Mapping[str, bytes],
+        issuer_keys: Mapping[str, Mapping[str, bytes]],
         timeout_s: float = 10.0,
     ):
         if not isinstance(owner_id, str) or not owner_id:
             raise ValueError("owner_id must be non-empty")
         if not issuer_keys:
-            raise ValueError("at least one issuer key is required")
-        checked: dict[str, bytes] = {}
-        for issuer_id, key in issuer_keys.items():
+            raise ValueError("at least one issuer public key is required")
+
+        checked: dict[str, dict[str, Ed25519PublicKey]] = {}
+        for issuer_id, key_map in issuer_keys.items():
             if not isinstance(issuer_id, str) or not issuer_id:
                 raise ValueError("issuer_id must be non-empty")
-            _check_key(key)
-            checked[issuer_id] = bytes(key)
+            if not isinstance(key_map, Mapping) or not key_map:
+                raise ValueError("issuer key map must be non-empty")
+            checked[issuer_id] = {}
+            for key_id, raw_public_key in key_map.items():
+                if not isinstance(key_id, str) or not key_id:
+                    raise ValueError("issuer_key_id must be non-empty")
+                checked[issuer_id][key_id] = _public_key_from_bytes(raw_public_key)
 
         self.path = Path(path)
         self.owner_id = owner_id
@@ -291,9 +311,12 @@ class ProtectedCounterOwner:
             raise ProtectedCommitRejected("grant_shape_invalid")
         if grant["schema_id"] != GRANT_SCHEMA:
             raise ProtectedCommitRejected("grant_schema_unknown")
+        if grant["signature_alg"] != SIGNATURE_ALG:
+            raise ProtectedCommitRejected("grant_signature_alg_unknown")
         for field in (
             "grant_id",
             "issuer_id",
+            "issuer_key_id",
             "principal_id",
             "owner_id",
             "proposal_digest",
@@ -308,7 +331,7 @@ class ProtectedCounterOwner:
         if len(grant["nonce"]) < 8:
             raise ProtectedCommitRejected("nonce_invalid")
         if (
-            len(grant["signature"]) != 64
+            len(grant["signature"]) != 128
             or any(c not in "0123456789abcdef" for c in grant["signature"])
         ):
             raise ProtectedCommitRejected("grant_signature_invalid")
@@ -329,12 +352,17 @@ class ProtectedCounterOwner:
         current_policy_epoch: int,
         current_revocation_epoch: int,
     ) -> None:
-        issuer_key = self.issuer_keys.get(grant["issuer_id"])
-        if issuer_key is None:
+        issuer_key_map = self.issuer_keys.get(grant["issuer_id"])
+        if issuer_key_map is None:
             raise ProtectedCommitRejected("issuer_unknown")
-        expected = hmac.new(issuer_key, _grant_message(grant), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, grant["signature"]):
-            raise ProtectedCommitRejected("grant_signature_invalid")
+        public_key = issuer_key_map.get(grant["issuer_key_id"])
+        if public_key is None:
+            raise ProtectedCommitRejected("issuer_key_unknown")
+        try:
+            public_key.verify(bytes.fromhex(grant["signature"]), _grant_message(grant))
+        except (InvalidSignature, ValueError):
+            raise ProtectedCommitRejected("grant_signature_invalid") from None
+
         if grant["owner_id"] != self.owner_id:
             raise ProtectedCommitRejected("owner_mismatch")
         if grant["proposal_digest"] != digest:
@@ -433,6 +461,8 @@ class ProtectedCounterOwner:
                 "resource_id": proposal["resource_id"],
                 "proposal_digest": digest,
                 "grant_id": grant["grant_id"],
+                "issuer_id": grant["issuer_id"],
+                "issuer_key_id": grant["issuer_key_id"],
                 "principal_id": grant["principal_id"],
                 "policy_epoch": grant["policy_epoch"],
                 "revocation_epoch": grant["revocation_epoch"],
@@ -477,6 +507,8 @@ class ProtectedCounterOwner:
                 "resource_id": proposal["resource_id"],
                 "proposal_digest": digest,
                 "grant_id": grant["grant_id"],
+                "issuer_id": grant["issuer_id"],
+                "issuer_key_id": grant["issuer_key_id"],
                 "pre_value": pre_value,
                 "post_value": post_value,
                 "journal_seq": journal_seq,
