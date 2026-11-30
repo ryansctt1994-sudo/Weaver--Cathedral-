@@ -266,20 +266,21 @@ def test_fault_before_commit_rolls_back_every_component(tmp_path, fault_at):
     }
 
 
-@pytest.mark.skipif(os.name != "posix", reason="process-death crash harness uses POSIX fork")
 @pytest.mark.parametrize("crash_at", ["after_grant", "after_state", "after_journal", "after_outbox"])
 def test_process_death_before_commit_recovers_without_partial_effect(tmp_path, crash_at):
-    pid = os.fork()
-    if pid == 0:
-        child_owner = owner(tmp_path)
-        p = proposal()
-        g = grant_for(p)
-        commit(child_owner, p, g, _crash_at=crash_at)
-        os._exit(0)
-
-    _, status = os.waitpid(pid, 0)
-    assert os.WIFEXITED(status)
-    assert os.WEXITSTATUS(status) == 73
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path.cwd()) + os.pathsep + env.get("PYTHONPATH", "")
+    worker = Path("core/authority/tests/process_crash_worker.py")
+    result = subprocess.run(
+        [sys.executable, str(worker), str(tmp_path / "owner.sqlite"), crash_at],
+        cwd=Path.cwd(),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 73, (result.stdout, result.stderr)
 
     recovered = owner(tmp_path)
     assert recovered.get_counter("counter:demo") == 0
