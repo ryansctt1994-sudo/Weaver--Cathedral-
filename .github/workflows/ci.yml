@@ -57,6 +57,27 @@ jobs:
           path: forge/demos/protected_effect_001/bundle
           if-no-files-found: error
 
+
+  linux-protected-effect-isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Exercise separate proposer issuer and owner UIDs
+        run: |
+          sudo env PYTHON_BIN="$(command -v python)" RUNNER_TEMP="$RUNNER_TEMP" \
+            bash forge/demos/protected_effect_001/linux_isolation.sh "$GITHUB_WORKSPACE"
+
   claim-audit:
     # governance.claim_audit enforces the Blocking Rule in governance/open_gap_ledger.md:
     # an unbacked blocked term anywhere in the repo fails the build.
