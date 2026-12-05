@@ -23,7 +23,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -305,6 +305,28 @@ class ProtectedCounterOwner:
                 ") WITHOUT ROWID"
             )
             conn.execute(
+                "CREATE TABLE IF NOT EXISTS authority_state ("
+                " owner_id TEXT PRIMARY KEY NOT NULL,"
+                " policy_epoch INTEGER NOT NULL,"
+                " revocation_epoch INTEGER NOT NULL,"
+                " environment_hash TEXT NOT NULL,"
+                " updated_at TEXT NOT NULL"
+                ") WITHOUT ROWID"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS authority_events ("
+                " seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " owner_id TEXT NOT NULL,"
+                " kind TEXT NOT NULL,"
+                " policy_epoch INTEGER NOT NULL,"
+                " revocation_epoch INTEGER NOT NULL,"
+                " environment_hash TEXT NOT NULL,"
+                " actor_id TEXT NOT NULL,"
+                " reason TEXT NOT NULL,"
+                " recorded_at TEXT NOT NULL"
+                ")"
+            )
+            conn.execute(
                 "CREATE TABLE IF NOT EXISTS external_effect_state ("
                 " outbox_id TEXT PRIMARY KEY NOT NULL,"
                 " dispatch_id TEXT UNIQUE NOT NULL,"
@@ -325,6 +347,254 @@ class ProtectedCounterOwner:
                 " observed_at TEXT NOT NULL"
                 ")"
             )
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _validate_epoch(value: int, name: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ProtectedCommitRejected(f"{name}_invalid")
+        return value
+
+    @staticmethod
+    def _validate_environment_hash(value: str) -> str:
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(c not in "0123456789abcdef" for c in value)
+        ):
+            raise ProtectedCommitRejected("environment_hash_invalid")
+        return value
+
+    def initialize_authority_state(
+        self,
+        *,
+        policy_epoch: int,
+        revocation_epoch: int,
+        environment_hash: str,
+        actor_id: str,
+        reason: str,
+        now: datetime,
+    ) -> dict[str, Any]:
+        """Initialize the resource-owner authority state exactly once.
+
+        This state is authoritative only for the governed protected-effect profile.
+        Once present, commit_increment ignores caller-supplied epoch values and reads
+        these values inside the same BEGIN IMMEDIATE transaction as the effect.
+        """
+        policy_epoch = self._validate_epoch(policy_epoch, "policy_epoch")
+        revocation_epoch = self._validate_epoch(revocation_epoch, "revocation_epoch")
+        environment_hash = self._validate_environment_hash(environment_hash)
+        if not isinstance(actor_id, str) or not actor_id:
+            raise ProtectedCommitRejected("actor_id_invalid")
+        if not isinstance(reason, str) or not reason:
+            raise ProtectedCommitRejected("reason_invalid")
+        recorded_at = _ts(now)
+
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            prior = conn.execute(
+                "SELECT policy_epoch, revocation_epoch, environment_hash, updated_at "
+                "FROM authority_state WHERE owner_id=?",
+                (self.owner_id,),
+            ).fetchone()
+            if prior is not None:
+                if (
+                    int(prior["policy_epoch"]) == policy_epoch
+                    and int(prior["revocation_epoch"]) == revocation_epoch
+                    and prior["environment_hash"] == environment_hash
+                ):
+                    conn.rollback()
+                    return {
+                        "owner_id": self.owner_id,
+                        "policy_epoch": policy_epoch,
+                        "revocation_epoch": revocation_epoch,
+                        "environment_hash": environment_hash,
+                        "updated_at": prior["updated_at"],
+                    }
+                raise ProtectedCommitRejected("authority_state_already_initialized")
+
+            conn.execute(
+                "INSERT INTO authority_state("
+                "owner_id, policy_epoch, revocation_epoch, environment_hash, updated_at"
+                ") VALUES(?, ?, ?, ?, ?)",
+                (self.owner_id, policy_epoch, revocation_epoch, environment_hash, recorded_at),
+            )
+            conn.execute(
+                "INSERT INTO authority_events("
+                "owner_id, kind, policy_epoch, revocation_epoch, environment_hash, "
+                "actor_id, reason, recorded_at"
+                ") VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    self.owner_id,
+                    "AUTHORITY_INITIALIZED",
+                    policy_epoch,
+                    revocation_epoch,
+                    environment_hash,
+                    actor_id,
+                    reason,
+                    recorded_at,
+                ),
+            )
+            conn.commit()
+            return {
+                "owner_id": self.owner_id,
+                "policy_epoch": policy_epoch,
+                "revocation_epoch": revocation_epoch,
+                "environment_hash": environment_hash,
+                "updated_at": recorded_at,
+            }
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def update_authority_state(
+        self,
+        *,
+        policy_epoch: int | None = None,
+        revocation_epoch: int | None = None,
+        environment_hash: str | None = None,
+        actor_id: str,
+        reason: str,
+        now: datetime,
+        _test_hook: Callable[[str], None] | None = None,
+    ) -> dict[str, Any]:
+        """Advance resource-owned authority state under the commit serialization lock."""
+        if not isinstance(actor_id, str) or not actor_id:
+            raise ProtectedCommitRejected("actor_id_invalid")
+        if not isinstance(reason, str) or not reason:
+            raise ProtectedCommitRejected("reason_invalid")
+        if policy_epoch is not None:
+            policy_epoch = self._validate_epoch(policy_epoch, "policy_epoch")
+        if revocation_epoch is not None:
+            revocation_epoch = self._validate_epoch(revocation_epoch, "revocation_epoch")
+        if environment_hash is not None:
+            environment_hash = self._validate_environment_hash(environment_hash)
+        recorded_at = _ts(now)
+
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            prior = conn.execute(
+                "SELECT policy_epoch, revocation_epoch, environment_hash "
+                "FROM authority_state WHERE owner_id=?",
+                (self.owner_id,),
+            ).fetchone()
+            if prior is None:
+                raise ProtectedCommitRejected("authority_state_unconfigured")
+
+            old_policy = int(prior["policy_epoch"])
+            old_revocation = int(prior["revocation_epoch"])
+            old_environment = str(prior["environment_hash"])
+            new_policy = old_policy if policy_epoch is None else policy_epoch
+            new_revocation = old_revocation if revocation_epoch is None else revocation_epoch
+            new_environment = old_environment if environment_hash is None else environment_hash
+
+            if new_policy < old_policy:
+                raise ProtectedCommitRejected("policy_epoch_rollback")
+            if new_revocation < old_revocation:
+                raise ProtectedCommitRejected("revocation_epoch_rollback")
+            if (
+                new_policy == old_policy
+                and new_revocation == old_revocation
+                and new_environment == old_environment
+            ):
+                raise ProtectedCommitRejected("authority_state_unchanged")
+
+            changed = []
+            if new_policy != old_policy:
+                changed.append("POLICY")
+            if new_revocation != old_revocation:
+                changed.append("REVOCATION")
+            if new_environment != old_environment:
+                changed.append("ENVIRONMENT")
+            kind = "_".join(changed) + "_UPDATED"
+
+            conn.execute(
+                "UPDATE authority_state SET policy_epoch=?, revocation_epoch=?, "
+                "environment_hash=?, updated_at=? WHERE owner_id=?",
+                (new_policy, new_revocation, new_environment, recorded_at, self.owner_id),
+            )
+            conn.execute(
+                "INSERT INTO authority_events("
+                "owner_id, kind, policy_epoch, revocation_epoch, environment_hash, "
+                "actor_id, reason, recorded_at"
+                ") VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    self.owner_id,
+                    kind,
+                    new_policy,
+                    new_revocation,
+                    new_environment,
+                    actor_id,
+                    reason,
+                    recorded_at,
+                ),
+            )
+            if _test_hook is not None:
+                _test_hook("after_authority_write")
+            conn.commit()
+            return {
+                "owner_id": self.owner_id,
+                "policy_epoch": new_policy,
+                "revocation_epoch": new_revocation,
+                "environment_hash": new_environment,
+                "updated_at": recorded_at,
+            }
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def get_authority_state(self) -> dict[str, Any] | None:
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT owner_id, policy_epoch, revocation_epoch, environment_hash, updated_at "
+                "FROM authority_state WHERE owner_id=?",
+                (self.owner_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "owner_id": row["owner_id"],
+                "policy_epoch": int(row["policy_epoch"]),
+                "revocation_epoch": int(row["revocation_epoch"]),
+                "environment_hash": row["environment_hash"],
+                "updated_at": row["updated_at"],
+            }
+        finally:
+            conn.close()
+
+    def authority_events(self) -> list[dict[str, Any]]:
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT seq, owner_id, kind, policy_epoch, revocation_epoch, "
+                "environment_hash, actor_id, reason, recorded_at "
+                "FROM authority_events WHERE owner_id=? ORDER BY seq",
+                (self.owner_id,),
+            ).fetchall()
+            return [
+                {
+                    "seq": int(row["seq"]),
+                    "owner_id": row["owner_id"],
+                    "kind": row["kind"],
+                    "policy_epoch": int(row["policy_epoch"]),
+                    "revocation_epoch": int(row["revocation_epoch"]),
+                    "environment_hash": row["environment_hash"],
+                    "actor_id": row["actor_id"],
+                    "reason": row["reason"],
+                    "recorded_at": row["recorded_at"],
+                }
+                for row in rows
+            ]
         finally:
             conn.close()
 
@@ -411,10 +681,11 @@ class ProtectedCounterOwner:
         grant: Mapping[str, Any],
         *,
         now: datetime,
-        current_policy_epoch: int,
-        current_revocation_epoch: int,
+        current_policy_epoch: int | None = None,
+        current_revocation_epoch: int | None = None,
         _fault_at: str | None = None,
         _crash_at: str | None = None,
+        _test_hook: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """Commit one increment, or return the stored result for an exact retry."""
         validate_proposal(proposal)
@@ -440,13 +711,40 @@ class ProtectedCounterOwner:
                 conn.rollback()
                 return result
 
+            authority = conn.execute(
+                "SELECT policy_epoch, revocation_epoch, environment_hash "
+                "FROM authority_state WHERE owner_id=?",
+                (self.owner_id,),
+            ).fetchone()
+            if authority is not None:
+                effective_policy_epoch = int(authority["policy_epoch"])
+                effective_revocation_epoch = int(authority["revocation_epoch"])
+                effective_environment_hash = str(authority["environment_hash"])
+                authority_source = "resource_owner"
+                if proposal["environment_hash"] != effective_environment_hash:
+                    raise ProtectedCommitRejected("environment_hash_mismatch")
+            else:
+                if current_policy_epoch is None or current_revocation_epoch is None:
+                    raise ProtectedCommitRejected("authority_state_unconfigured")
+                effective_policy_epoch = self._validate_epoch(
+                    current_policy_epoch, "policy_epoch"
+                )
+                effective_revocation_epoch = self._validate_epoch(
+                    current_revocation_epoch, "revocation_epoch"
+                )
+                effective_environment_hash = proposal["environment_hash"]
+                authority_source = "legacy_caller"
+
+            if _test_hook is not None:
+                _test_hook("after_authority_read")
+
             self._validate_grant_for_new_effect(
                 grant,
                 proposal,
                 digest,
                 now=now,
-                current_policy_epoch=current_policy_epoch,
-                current_revocation_epoch=current_revocation_epoch,
+                current_policy_epoch=effective_policy_epoch,
+                current_revocation_epoch=effective_revocation_epoch,
             )
 
             if conn.execute(
@@ -493,6 +791,8 @@ class ProtectedCounterOwner:
                 "principal_id": grant["principal_id"],
                 "policy_epoch": grant["policy_epoch"],
                 "revocation_epoch": grant["revocation_epoch"],
+                "authority_source": authority_source,
+                "authority_environment_hash": effective_environment_hash,
                 "pre_value": pre_value,
                 "post_value": post_value,
                 "committed_at": _ts(now),
@@ -540,6 +840,10 @@ class ProtectedCounterOwner:
                 "grant_id": grant["grant_id"],
                 "issuer_id": grant["issuer_id"],
                 "issuer_key_id": grant["issuer_key_id"],
+                "authority_source": authority_source,
+                "authority_policy_epoch": effective_policy_epoch,
+                "authority_revocation_epoch": effective_revocation_epoch,
+                "authority_environment_hash": effective_environment_hash,
                 "pre_value": pre_value,
                 "post_value": post_value,
                 "journal_seq": journal_seq,
