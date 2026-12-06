@@ -1,5 +1,7 @@
 # Weaver Cathedral Integration Build
 
+[Cathedral hosted adversarial evidence and scope (2026-12-06)](governance/cathedral_hosted_evidence_scope_2026-12-06.md) — source-repository qualification only; no standing promotion.
+
 > [!NOTE]
 > **Portfolio crosswalk — 2026-10-06:** This staging repository uses local evidence-language inherited from earlier handoffs. Its `E3` wording must not be treated as automatic equivalence to the current portfolio ladder. Portfolio-wide state remains **E2 ceiling / W0 / O0 / production prohibited / E4 not earned**; synthesis does not inherit evidence from source repos.
 
