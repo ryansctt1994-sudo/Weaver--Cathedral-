@@ -328,8 +328,15 @@ class HardenedCounterOwner:
         self,
         proposal: Mapping[str, Any],
         grant: Mapping[str, Any],
+        *,
+        in_transaction: Callable[[sqlite3.Connection, Mapping[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
-        """Commit one increment with owner-established time, authority and consumption."""
+        """Commit one increment with owner-established time, authority and consumption.
+
+        ``in_transaction`` is passed to the canonical owner (R1 decision D1): it runs inside
+        the owner's database transaction, so a ledger entry appended there commits with the
+        effect. If it refuses, the effect rolls back and the anchor records an abort.
+        """
         try:
             validate_proposal(proposal)
             digest = proposal_digest(proposal)
@@ -361,7 +368,9 @@ class HardenedCounterOwner:
             )
             if prior:
                 # Exact retry: the canonical owner returns the stored result without a new effect.
-                return self._inner_commit(proposal, grant, now, policy_epoch, revocation_epoch)
+                return self._inner_commit(
+                    proposal, grant, now, policy_epoch, revocation_epoch, in_transaction
+                )
 
             if grant["grant_id"] in live or grant["grant_id"] in db_consumed:
                 raise HardenedCommitRefused("grant_already_consumed")
@@ -393,7 +402,9 @@ class HardenedCounterOwner:
                 },
             )
             try:
-                result = self._inner_commit(proposal, grant, now, policy_epoch, revocation_epoch)
+                result = self._inner_commit(
+                    proposal, grant, now, policy_epoch, revocation_epoch, in_transaction
+                )
             except Exception:
                 if grant["grant_id"] not in self._db_consumed():
                     self.anchor.append("abort", {"grant_id": grant["grant_id"], "anchor_seq": anchor_seq})
@@ -409,6 +420,7 @@ class HardenedCounterOwner:
         now: datetime,
         policy_epoch: int,
         revocation_epoch: int,
+        in_transaction: Callable[[sqlite3.Connection, Mapping[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         try:
             return self.inner.commit_increment(
@@ -417,6 +429,7 @@ class HardenedCounterOwner:
                 now=now,
                 current_policy_epoch=policy_epoch,
                 current_revocation_epoch=revocation_epoch,
+                in_transaction=in_transaction,
             )
         except ProtectedCommitRejected as exc:
             raise HardenedCommitRefused(str(exc)) from None

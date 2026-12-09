@@ -683,11 +683,18 @@ class ProtectedCounterOwner:
         now: datetime,
         current_policy_epoch: int | None = None,
         current_revocation_epoch: int | None = None,
+        in_transaction: Callable[[sqlite3.Connection, Mapping[str, Any]], None] | None = None,
         _fault_at: str | None = None,
         _crash_at: str | None = None,
         _test_hook: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
-        """Commit one increment, or return the stored result for an exact retry."""
+        """Commit one increment, or return the stored result for an exact retry.
+
+        ``in_transaction`` (R1 decision D1, CANDIDATE_UNRATIFIED) is called with the open
+        connection and the result after every owner write and before the commit. A
+        caller uses it to append the matching ledger entry in the same transaction. If it
+        raises, the whole transaction rolls back and nothing of the effect remains.
+        """
         validate_proposal(proposal)
         digest = proposal_digest(proposal)
         self._validate_grant_shape(grant)
@@ -859,6 +866,12 @@ class ProtectedCounterOwner:
                     canonicalize(result, JCS_RFC8785),
                 ),
             )
+            if in_transaction is not None:
+                in_transaction(conn, dict(result))
+                if _crash_at == "after_ledger":
+                    os._exit(73)
+                if _fault_at == "after_ledger":
+                    raise RuntimeError("fault injection: after_ledger")
             conn.commit()
             return result
         except Exception:

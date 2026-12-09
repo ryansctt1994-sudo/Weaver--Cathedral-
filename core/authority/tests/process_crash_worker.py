@@ -17,12 +17,18 @@ PUBLIC_KEY = PRIVATE_KEY.public_key().public_bytes(
 )
 
 
+def ledger_probe(conn, result) -> None:
+    """Stands in for a ledger append in the owner's transaction (R1 D1)."""
+    conn.execute("CREATE TABLE IF NOT EXISTS ledger_probe (operation_id TEXT NOT NULL)")
+    conn.execute("INSERT INTO ledger_probe VALUES (?)", (result["operation_id"],))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("db", type=Path)
     parser.add_argument(
         "checkpoint",
-        choices=["after_grant", "after_state", "after_journal", "after_outbox"],
+        choices=["after_grant", "after_state", "after_journal", "after_outbox", "after_ledger"],
     )
     args = parser.parse_args()
 
@@ -62,6 +68,7 @@ def main() -> int:
         now=NOW,
         current_policy_epoch=7,
         current_revocation_epoch=3,
+        in_transaction=ledger_probe if args.checkpoint == "after_ledger" else None,
         _crash_at=args.checkpoint,
     )
     return 0

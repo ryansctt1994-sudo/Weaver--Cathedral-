@@ -1,6 +1,6 @@
 {
  "about": "R1 counterexample register (WEAVER NEXUS Unified Architecture Reconciliation R1). CANDIDATE_UNRATIFIED. Every row either has tests here with the outcome they must reach, or names where it lives. 'xfailed' marks a gap pinned as open; an unexpected pass fails the gate so the row gets updated.",
- "min_collected": 448,
+ "min_collected": 452,
  "required_dependencies": [
   "hypothesis",
   "jsonschema",

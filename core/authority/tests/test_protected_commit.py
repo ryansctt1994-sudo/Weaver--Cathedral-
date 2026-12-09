@@ -91,6 +91,68 @@ def commit(o: ProtectedCounterOwner, p: dict, g: dict, **kwargs):
     )
 
 
+def ledger_probe(conn, result) -> None:
+    """Stands in for a ledger append in the owner's transaction (R1 D1)."""
+    conn.execute("CREATE TABLE IF NOT EXISTS ledger_probe (operation_id TEXT NOT NULL)")
+    conn.execute("INSERT INTO ledger_probe VALUES (?)", (result["operation_id"],))
+
+
+def ledger_probe_rows(o: ProtectedCounterOwner) -> list[str]:
+    conn = o._connect()
+    try:
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_probe'"
+        ).fetchone() is None:
+            return []
+        return [r[0] for r in conn.execute("SELECT operation_id FROM ledger_probe")]
+    finally:
+        conn.close()
+
+
+def test_in_transaction_hook_sees_the_uncommitted_effect_and_commits_with_it(tmp_path):
+    o = owner(tmp_path)
+    p = proposal()
+    g = grant_for(p)
+    seen = {}
+
+    def hook(conn, result):
+        assert conn.in_transaction
+        seen["counter"] = conn.execute(
+            "SELECT value FROM counter_state WHERE resource_id = ?", (p["resource_id"],)
+        ).fetchone()[0]
+        seen["operations"] = conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0]
+        ledger_probe(conn, result)
+
+    result = commit(o, p, g, in_transaction=hook)
+    assert seen == {"counter": 1, "operations": 1}
+    assert ledger_probe_rows(o) == [result["operation_id"]]
+    # An exact retry returns the stored result and does not call the hook again.
+    again = commit(o, p, g, in_transaction=hook)
+    assert again["status"] == "ALREADY_COMMITTED"
+    assert ledger_probe_rows(o) == [result["operation_id"]]
+
+
+def test_in_transaction_hook_refusal_rolls_back_the_effect(tmp_path):
+    o = owner(tmp_path)
+    p = proposal()
+    g = grant_for(p)
+
+    class Refused(Exception):
+        pass
+
+    def hook(conn, result):
+        ledger_probe(conn, result)
+        raise Refused("ledger guard refused")
+
+    with pytest.raises(Refused):
+        commit(o, p, g, in_transaction=hook)
+    assert ledger_probe_rows(o) == []
+    assert o.get_counter("counter:demo") == 0
+    assert set(o.table_counts().values()) == {0}
+    # The grant was not consumed, so the same grant still works once the hook allows it.
+    assert commit(o, p, g)["status"] == "COMMITTED"
+
+
 def test_authorized_commit_is_atomic_recorded_and_prepared(tmp_path):
     o = owner(tmp_path)
     p = proposal()
@@ -250,14 +312,17 @@ def test_consumed_grant_id_cannot_authorize_a_second_operation(tmp_path):
     assert o.get_counter("counter:demo") == 1
 
 
-@pytest.mark.parametrize("fault_at", ["after_grant", "after_state", "after_journal", "after_outbox"])
+@pytest.mark.parametrize(
+    "fault_at", ["after_grant", "after_state", "after_journal", "after_outbox", "after_ledger"]
+)
 def test_fault_before_commit_rolls_back_every_component(tmp_path, fault_at):
     o = owner(tmp_path)
     p = proposal()
     g = grant_for(p)
 
     with pytest.raises(RuntimeError, match="fault injection"):
-        commit(o, p, g, _fault_at=fault_at)
+        commit(o, p, g, _fault_at=fault_at, in_transaction=ledger_probe)
+    assert ledger_probe_rows(o) == []
 
     assert o.get_counter("counter:demo") == 0
     assert o.table_counts() == {
@@ -269,7 +334,9 @@ def test_fault_before_commit_rolls_back_every_component(tmp_path, fault_at):
     }
 
 
-@pytest.mark.parametrize("crash_at", ["after_grant", "after_state", "after_journal", "after_outbox"])
+@pytest.mark.parametrize(
+    "crash_at", ["after_grant", "after_state", "after_journal", "after_outbox", "after_ledger"]
+)
 def test_process_death_before_commit_recovers_without_partial_effect(tmp_path, crash_at):
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path.cwd()) + os.pathsep + env.get("PYTHONPATH", "")
@@ -286,6 +353,7 @@ def test_process_death_before_commit_recovers_without_partial_effect(tmp_path, c
     assert result.returncode == 73, (result.stdout, result.stderr)
 
     recovered = owner(tmp_path)
+    assert ledger_probe_rows(recovered) == []
     assert recovered.get_counter("counter:demo") == 0
     assert recovered.table_counts() == {
         "counter_state": 0,
