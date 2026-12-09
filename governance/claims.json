@@ -16,6 +16,10 @@
     {
       "glob": "skills/governance/claim_audit/examples/**",
       "reason": "Example output reproduces findings from a deliberately overclaiming fixture."
+    },
+    {
+      "glob": "tests/regressions/**",
+      "reason": "Counterexample register and WX-CJSON-1 test vectors: test ids such as int-over-safe name attack inputs, not claims about the system."
     }
   ],
   "backed_claims": [

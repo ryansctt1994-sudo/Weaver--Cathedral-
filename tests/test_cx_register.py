@@ -2,12 +2,14 @@
 
 CX-07: -O must not change what a check does.
 CX-08: the full-run gate in conftest.py must fail a green-looking run.
-CX-09: Cathedral's intake path must refuse the WX-CJSON-1 reject vectors.
+CX-09: Cathedral's intake must refuse the WX-CJSON-1 reject vectors and
+       give Weaver_Os's bytes on its valid ones.
 """
 
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import shutil
@@ -17,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from core.authority.canonical import JCS_RFC8785, canonicalize
+from core.authority.canonical import WX_CJSON_1, CanonicalizationError, canonicalize
 
 ROOT = Path(__file__).resolve().parent.parent
 NON_CODE_DIRS = {".git", "__pycache__", ".venv", "node_modules"}
@@ -118,22 +120,30 @@ def test_cx08_partial_run_is_labelled(tmp_path):
         raise AssertionError(part.stdout[-400:])
 
 
-VECTORS = json.loads((ROOT / "tests" / "regressions" / "wx_cjson_1_reject.json").read_text(encoding="utf-8"))["reject"]
-# Accepted by Cathedral's json.loads + JCS path on Dec 8 (R1 CX-09). Closing
-# these is R1 step 3 (WX-CJSON-1 strict reader at intake); each then XPASSes
-# and strict=True turns that into a failure until this list is updated.
-KNOWN_ACCEPTED = {"X01", "X02", "X03", "X06", "X10", "X11", "X14"}
+VECTORS = json.loads((ROOT / "tests" / "regressions" / "wx_cjson_1_vectors.json").read_text(encoding="utf-8"))
+# R1 step 3: the CLI intake now reads with WX-CJSON-1's strict reader. On
+# c007733 the old json.loads + JCS path accepted X01, X02, X03, X06, X10,
+# X11 and X14; none may be accepted now.
 
 
-def _intake(raw: bytes) -> str:
-    return canonicalize(json.loads(raw.decode("utf-8")), JCS_RFC8785)
+def _intake(raw: bytes, tmp_path) -> str:
+    from core.authority.cli import load_json
+
+    path = tmp_path / "envelope.json"
+    path.write_bytes(raw)
+    return canonicalize(load_json(str(path)), WX_CJSON_1)
 
 
-@pytest.mark.parametrize("vector", [
-    pytest.param(v, id=v["id"], marks=pytest.mark.xfail(strict=True, reason="CX-09 open until WX-CJSON-1 at intake"))
-    if v["id"].split("-")[0] in KNOWN_ACCEPTED else pytest.param(v, id=v["id"])
-    for v in VECTORS
-])
-def test_cx09_intake_refuses_wx_cjson_1_reject_vector(vector):
-    with pytest.raises(Exception):
-        _intake(bytes.fromhex(vector["input_hex"]))
+@pytest.mark.parametrize("vector", [pytest.param(v, id=v["id"]) for v in VECTORS["reject"]])
+def test_cx09_intake_refuses_wx_cjson_1_reject_vector(vector, tmp_path):
+    with pytest.raises(CanonicalizationError):
+        _intake(bytes.fromhex(vector["input_hex"]), tmp_path)
+
+
+@pytest.mark.parametrize("vector", [pytest.param(v, id=v["id"]) for v in VECTORS["valid"]])
+def test_cx09_valid_vectors_give_weaver_os_bytes(vector, tmp_path):
+    out = _intake(vector["input"].encode("utf-8"), tmp_path)
+    if out != vector["canonical"]:
+        raise AssertionError(f"{vector['id']}: {out!r} != {vector['canonical']!r}")
+    if hashlib.sha256(out.encode("utf-8")).hexdigest() != vector["sha256"]:
+        raise AssertionError(f"{vector['id']}: sha256 differs from Weaver_Os")

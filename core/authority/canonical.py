@@ -17,9 +17,16 @@ Profiles
     The same call with ``ensure_ascii=True`` (non-ASCII escaped as ``\\uXXXX``).
     zorel-kernel's sealed authorship receipt uses it.
 
+``WX-CJSON-1``
+    RFC 8785 restricted to objects, arrays, strings, integers within +-(2**53 - 1),
+    booleans and null (no floats), from Weaver_Os
+    ``weaver_contracts.canonical`` (combo 1870cef). ``parse_strict`` is the
+    matching reader and is used at intake (R1 register CX-09). Same bytes as
+    ``jcs.rfc8785`` on every value it accepts.
+
 ``jcs.rfc8785``
     The JSON Canonicalization Scheme, RFC 8785. **The profile for every new
-    format.** It is defined independently of Python, so other languages can
+    format** that must carry floats; prefer ``WX-CJSON-1`` for authority data. It is defined independently of Python, so other languages can
     reproduce its bytes. Keys are sorted by UTF-16 code units, and numbers use
     the ECMAScript shortest round-trip form.
 
@@ -41,6 +48,7 @@ from typing import Any, Callable
 WEAVER_C14N_V1 = "weaver.c14n.v1"
 ZOREL_ASCII_V1 = "zorel.ascii.v1"
 JCS_RFC8785 = "jcs.rfc8785"
+WX_CJSON_1 = "WX-CJSON-1"
 
 #: Profile to use for any new hashed format.
 DEFAULT_PROFILE = JCS_RFC8785
@@ -136,6 +144,113 @@ def _jcs(value: Any) -> str:
     raise CanonicalizationError(f"type {type(value).__name__} is not JSON")
 
 
+# --- WX-CJSON-1 (ported from Weaver_Os weaver_contracts.canonical) ----------
+
+WX_MAX_DEPTH = 256
+
+
+def _wx_check(value: Any, depth: int = 0) -> None:
+    if depth > WX_MAX_DEPTH:
+        raise CanonicalizationError(f"value nested deeper than {WX_MAX_DEPTH} levels")
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, int):
+        if abs(value) > _MAX_SAFE_INT:
+            raise CanonicalizationError(f"integer outside +-(2**53 - 1), the I-JSON exact-integer range: {value}")
+        return
+    if isinstance(value, float):
+        raise CanonicalizationError("floats are not allowed in WX-CJSON-1")
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise CanonicalizationError("string is not valid Unicode (lone surrogate)") from exc
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            _wx_check(item, depth + 1)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise CanonicalizationError(f"object key {key!r} is not a string")
+            _wx_check(key, depth + 1)
+            _wx_check(item, depth + 1)
+        return
+    raise CanonicalizationError(f"type {type(value).__name__} is not JSON")
+
+
+def _wx_cjson_1(value: Any) -> str:
+    _wx_check(value)
+    return _jcs(value)
+
+
+def _reject_float(text: str) -> Any:
+    raise CanonicalizationError(f"floats and exponents are not allowed: {text}")
+
+
+def _reject_constant(text: str) -> Any:
+    raise CanonicalizationError(f"non-finite constants are not allowed: {text}")
+
+
+def _bounded_int(text: str) -> int:
+    value = int(text)
+    if abs(value) > _MAX_SAFE_INT:
+        raise CanonicalizationError(f"integer outside +-(2**53 - 1), the I-JSON exact-integer range: {text}")
+    return value
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise CanonicalizationError(f"duplicate object key: {key!r}")
+        out[key] = value
+    return out
+
+
+def _check_nesting(text: str) -> None:
+    depth, in_string, escaped = 0, False, False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > WX_MAX_DEPTH + 1:
+                raise CanonicalizationError(f"nested deeper than {WX_MAX_DEPTH} levels")
+        elif char in "]}":
+            depth -= 1
+
+
+def parse_strict(data: bytes) -> Any:
+    """Read JSON bytes, refusing anything outside WX-CJSON-1 (intake reader)."""
+    if not isinstance(data, (bytes, bytearray)):
+        raise CanonicalizationError("parse_strict takes bytes")
+    if data.startswith(b"\xef\xbb\xbf"):
+        raise CanonicalizationError("byte-order mark is not allowed")
+    try:
+        text = bytes(data).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CanonicalizationError("input is not valid UTF-8") from exc
+    _check_nesting(text)
+    try:
+        value = json.loads(text, object_pairs_hook=_unique_object, parse_float=_reject_float,
+                           parse_int=_bounded_int, parse_constant=_reject_constant)
+    except RecursionError as exc:
+        raise CanonicalizationError("JSON nesting is too deep for the parser") from exc
+    except json.JSONDecodeError as exc:
+        raise CanonicalizationError(f"invalid JSON: {exc.msg}") from exc
+    _wx_check(value)
+    return value
+
+
 # --- Registry ---------------------------------------------------------------
 
 
@@ -151,6 +266,7 @@ PROFILES: dict[str, Callable[[Any], str]] = {
     WEAVER_C14N_V1: _weaver_v1,
     ZOREL_ASCII_V1: _zorel_ascii_v1,
     JCS_RFC8785: _jcs,
+    WX_CJSON_1: _wx_cjson_1,
 }
 
 
