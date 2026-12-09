@@ -1,0 +1,168 @@
+{
+ "about": "R1 counterexample register (WEAVER NEXUS Unified Architecture Reconciliation R1). CANDIDATE_UNRATIFIED. Every row either has tests here with the outcome they must reach, or names where it lives. 'xfailed' marks a gap pinned as open; an unexpected pass fails the gate so the row gets updated.",
+ "min_collected": 448,
+ "required_dependencies": [
+  "hypothesis",
+  "jsonschema",
+  "cryptography"
+ ],
+ "entries": [
+  {
+   "id": "CX-01",
+   "title": "DB and local anchor rolled back together",
+   "status": "fixed offline (mock log); real Rekor run outstanding",
+   "tests": {
+    "tests/test_public_log_anchor.py::test_P1_joint_rollback_of_db_anchor_and_index_is_detected": "passed",
+    "tests/test_public_log_anchor.py::test_P2_partial_rollback_to_middle_is_detected": "passed",
+    "tests/test_rollback_authority_attacks.py::test_B2_log_anchor_rollback_is_detected[joint]": "passed",
+    "tests/test_pclog_suite.py::test_residual_r1_colocated_anchor_rollback_is_refused_with_log_anchor": "passed",
+    "tests/test_candidate_pc_hardened.py::test_residual_r1_colocated_anchor_rollback_is_not_detected": "passed"
+   }
+  },
+  {
+   "id": "CX-02",
+   "title": "Split view hides our log entry",
+   "status": "open, pinned",
+   "tests": {
+    "tests/test_public_log_anchor.py::test_P9_split_view_hiding_later_entries_is_NOT_detected": "passed"
+   }
+  },
+  {
+   "id": "CX-03",
+   "title": "Removing check (b) lets a same-length fork open (C14)",
+   "status": "lives in cathedral-verified restore-002",
+   "tests": {}
+  },
+  {
+   "id": "CX-04",
+   "title": "Revoked grant commits again after rollback",
+   "status": "fixed offline (mock log)",
+   "tests": {
+    "tests/test_rollback_authority_attacks.py::test_A1_owner_alone_db_rollback_resurrects_revoked_grant_GETS_THROUGH": "passed",
+    "tests/test_rollback_authority_attacks.py::test_F2_bound_feed_refuses_withheld_revocation": "passed",
+    "tests/test_rollback_authority_attacks.py::test_F3_bound_feed_refuses_revocation_rollback[joint-log]": "passed",
+    "tests/test_rollback_authority_attacks.py::test_F3_bound_feed_refuses_revocation_rollback[anchor_only-log]": "passed",
+    "tests/test_rollback_authority_attacks.py::test_F5_unpublished_statement_refused": "passed"
+   }
+  },
+  {
+   "id": "CX-05",
+   "title": "Withheld revocation, old statement still fresh",
+   "status": "open, pinned (bounded by log delay)",
+   "tests": {
+    "tests/test_rollback_authority_attacks.py::test_B3_stale_feed_without_rollback_GETS_THROUGH_even_with_log_anchor": "passed",
+    "tests/test_pclog_suite.py::test_residual_r2_lagging_feed_delays_revocation_within_window": "passed"
+   }
+  },
+  {
+   "id": "CX-06",
+   "title": "Restored replay store reuses a spent override",
+   "status": "fixed offline (mock log)",
+   "tests": {
+    "tests/test_rollback_authority_attacks.py::test_C1_replay_store_rollback_reuses_spent_override_GETS_THROUGH": "passed",
+    "tests/test_rollback_authority_attacks.py::test_C2_log_witnessed_replay_store_refuses_reuse_after_rollback": "passed",
+    "tests/test_rollback_authority_attacks.py::test_C3_log_unreachable_means_veto": "passed"
+   }
+  },
+  {
+   "id": "CX-07",
+   "title": "Checks vanish under -O",
+   "status": "fixed in this repo (asserts outside tests replaced)",
+   "tests": {
+    "tests/test_cx_register.py::test_cx07_no_assert_outside_tests": "passed",
+    "tests/test_cx_register.py::test_cx07_demo_verifier_refuses_tampered_bundle_under_O[protected_effect_001-counter_value-7]": "passed",
+    "tests/test_cx_register.py::test_cx07_demo_verifier_refuses_tampered_bundle_under_O[external_effect_001-remote_apply_count-2]": "passed"
+   }
+  },
+  {
+   "id": "CX-08",
+   "title": "False greens: skips, missing dependencies, nothing collected",
+   "status": "gate in conftest.py",
+   "tests": {
+    "tests/test_cx_register.py::test_cx08_full_run_gate[all as expected]": "passed",
+    "tests/test_cx_register.py::test_cx08_full_run_gate[required test skipped]": "passed",
+    "tests/test_cx_register.py::test_cx08_full_run_gate[too few collected]": "passed",
+    "tests/test_cx_register.py::test_cx08_full_run_gate[dependency missing]": "passed",
+    "tests/test_cx_register.py::test_cx08_full_run_gate[pinned gap still open]": "passed",
+    "tests/test_cx_register.py::test_cx08_full_run_gate[pinned gap silently closed]": "passed",
+    "tests/test_cx_register.py::test_cx08_partial_run_is_labelled": "passed"
+   }
+  },
+  {
+   "id": "CX-09",
+   "title": "Intake accepts 7 of 14 bad encodings",
+   "status": "fixed in this repo: CLI intake reads with WX-CJSON-1 strict reader (R1 step 3)",
+   "tests": {
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X01-float]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X02-float-integral]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X03-exponent]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X04-nan]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X05-infinity]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X06-duplicate-key]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X07-bom]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X08-invalid-utf8]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X09-lone-surrogate]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X10-int-over-safe]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X11-int-under-safe]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X12-trailing-data]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X13-not-json]": "passed",
+    "tests/test_cx_register.py::test_cx09_intake_refuses_wx_cjson_1_reject_vector[X14-dup-key-nested]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V01-empty-object]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V02-empty-array]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V03-scalars]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V04-key-order-ascii]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V05-whitespace-removed]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V06-escapes]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V07-control-chars]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V08-solidus-not-escaped]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V09-unicode-literal]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V10-u2028-literal]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V11-del-literal]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V12-key-order-utf16]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V13-key-order-latin1]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V14-max-safe-int]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V15-nested]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V16-escaped-key]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V17-unicode-escape-equivalence]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V18-negative-zero-int]": "passed",
+    "tests/test_cx_register.py::test_cx09_valid_vectors_give_weaver_os_bytes[V19-receipt-shaped]": "passed"
+   }
+  },
+  {
+   "id": "CX-10",
+   "title": "Zorel SovereignGateV2 fails open",
+   "status": "lives in zorel-kernel; gate dropped",
+   "tests": {}
+  },
+  {
+   "id": "CX-11",
+   "title": "Paraphrase passes Zorel detectors",
+   "status": "lives in Zorel symbiont; needed before the port",
+   "tests": {}
+  },
+  {
+   "id": "CX-12",
+   "title": "PR #19 Chronicle crashes on Python 3.12/3.13",
+   "status": "PR #19 not in this branch",
+   "tests": {}
+  },
+  {
+   "id": "CX-13",
+   "title": "Time-origin and advisory-origin attacks commit",
+   "status": "lives in Cathedral runtime R5.4.1 sweep",
+   "tests": {}
+  },
+  {
+   "id": "CX-14",
+   "title": "Spec run overwrites a committed receipt",
+   "status": "Dec 5 sweep; not in this repo",
+   "tests": {}
+  },
+  {
+   "id": "CX-15",
+   "title": "Last-block edit passes Delta-717 ledger check",
+   "status": "Delta ledger dropped",
+   "tests": {}
+  }
+ ]
+}

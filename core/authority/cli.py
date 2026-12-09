@@ -9,6 +9,7 @@ from pathlib import Path
 
 from dataclasses import asdict
 
+from .canonical import parse_strict
 from .chronicle import verify_file
 from .models import AuthorityEnvelope
 from .receipts import generate_receipt
@@ -17,7 +18,9 @@ from .verifier import evaluate_promotion, verify_envelope
 
 
 def load_json(path: str) -> dict:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    # Intake reads under WX-CJSON-1 (R1 register CX-09): duplicate keys,
+    # floats, unsafe integers, BOM and invalid UTF-8 are refused here.
+    return parse_strict(Path(path).read_bytes())
 
 
 def cmd_verify(args: argparse.Namespace) -> int:

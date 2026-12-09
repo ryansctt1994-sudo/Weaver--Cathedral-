@@ -60,6 +60,10 @@ DEMO_OVERRIDE_KEY = hashlib.sha256(b"weaver-cathedral demo authority_spine_001 o
 DETERMINISTIC_EXCLUDE = ("logs/", "environment.json", "MANIFEST.json")
 
 
+class DemoCheckFailed(AssertionError):
+    """Explicit check that still runs under python -O (R1 register CX-07)."""
+
+
 def _write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -103,14 +107,16 @@ def build(out: Path, *, run_pytest: bool = True) -> dict:
     def receipt_for(raw: dict, *, accepted: bool, reason: str) -> dict:
         envelope = AuthorityEnvelope.model_validate(raw)
         receipt = generate_receipt(envelope, accepted=accepted, reason=reason, created_at=FIXED_AT)
-        assert verify_receipt(receipt)
+        if not (verify_receipt(receipt)):
+            raise DemoCheckFailed('check failed: verify_receipt(receipt)')
         return json.loads(receipt.model_dump_json())
 
     # 1. The claim: a valid synthetic envelope is accepted.
     valid = _load("valid_envelope.json")
     cache = InMemoryReplayCache()
     accepted = verify_envelope(valid, cache)
-    assert accepted.accepted, accepted
+    if not (accepted.accepted):
+        raise DemoCheckFailed(accepted)
     accept_receipt = receipt_for(valid, accepted=True, reason=accepted.reason)
     _write_json(out / "receipts" / "accept_valid_envelope.json", accept_receipt)
     record("demo.verify", {"fixture": "valid_envelope.json", "accepted": True, "reason": accepted.reason, "receipt_hash": accept_receipt["receipt_hash"]})
@@ -173,7 +179,8 @@ def build(out: Path, *, run_pytest: bool = True) -> dict:
         pytest_ok = result.returncode == 0
 
     final = chron.verify()
-    assert final.ok
+    if not (final.ok):
+        raise DemoCheckFailed('check failed: final.ok')
 
     _write_json(out / "environment.json", {
         "python": sys.version,

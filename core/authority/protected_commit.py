@@ -969,7 +969,8 @@ class ProtectedCounterOwner:
                 )
                 conn.commit()
                 row = self._external_state_row(conn, outbox_id)
-                assert row is not None
+                if row is None:
+                    raise RuntimeError("external_state_row_missing_after_commit")
                 return self._external_state_dict(row)
 
             if row["dispatch_id"] is None:
@@ -1074,7 +1075,8 @@ class ProtectedCounterOwner:
             )
             conn.commit()
             row = self._external_state_row(conn, outbox_id)
-            assert row is not None
+            if row is None:
+                raise RuntimeError("external_state_row_missing_after_commit")
             return self._external_state_dict(row)
         except Exception:
             if conn.in_transaction:
