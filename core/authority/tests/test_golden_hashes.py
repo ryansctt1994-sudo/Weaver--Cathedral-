@@ -28,7 +28,7 @@ GOLDEN_ACCEPT_RECEIPT_HASH = "236a13bccbe1dc63ccf239e1acbaa5cfb0536df1afebc20dd9
 GOLDEN_REJECT_RECEIPT_HASH = "6bfc180d3a1ff769086997023a7a2ce3d5112abe6c4a6606b28cd1502cc823f0"
 
 ZOREL_BODY = FIXTURES / "external" / "zorel_authorship_receipt_body.json"
-ZOREL_SEALED_HASH = "33f78bde8ba348bd24d291e8b871684e85f83a2687dae393a3a86079acdfe9f5"
+ZOREL_SEALED_HASH = "5baf6526f367f75ad2c02678d88219b09d4f914a0fd0996ed0003a45fb9675c0"
 
 
 def _valid_envelope() -> AuthorityEnvelope:

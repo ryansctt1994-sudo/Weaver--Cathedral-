@@ -60,8 +60,7 @@
       "legal_name": "Ryan",
       "roles": [
         "Independent Systems Architect",
-        "AI Safety Engineer",
-        "SIS Director, Collinsville Community Unit School District 10"
+        "AI Safety Engineer"
       ],
       "x_handle": "@TheraPantis"
     },
@@ -138,6 +137,12 @@
     "REALITY RETAINS VETO",
     "No mechanism may silently convert uncertainty into authority"
   ],
+  "reissue": {
+    "reason": "Corrects the declarant's roles: an inaccurate job title was removed.",
+    "reissued_at": "2026-12-30T00:00:00Z",
+    "supersedes_certificate_hash": "33f78bde8ba348bd24d291e8b871684e85f83a2687dae393a3a86079acdfe9f5",
+    "version": "1.1"
+  },
   "witness_seal": {
     "authority": "Attests to authenticity without enforcing",
     "function": "Observes, records, marks narrative boundaries",
